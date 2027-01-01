@@ -1,23 +1,19 @@
-// Global keyboard listener for the hold-to-open control pad.
+// Hold-to-open trigger for the control pad.
+//
+// We poll GetAsyncKeyState instead of using a low-level keyboard hook.
+// Polling is simpler and more reliable across Windows setups: a
+// WH_KEYBOARD_LL hook depends on a message pump in the installing thread,
+// which is easy to break. GetAsyncKeyState reflects the global key state
+// regardless of which window has focus.
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Sender};
-use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
-static TRIGGER_VK: AtomicU32 = AtomicU32::new(0xA3);
+static TRIGGER_VK: AtomicU32 = AtomicU32::new(0xA3); // VK_RCONTROL
 static HOLD_DELAY: AtomicU32 = AtomicU32::new(120);
 static ENABLED: AtomicBool = AtomicBool::new(true);
-
-#[derive(Clone, Copy)]
-enum Ev {
-    Down,
-    Up,
-}
-
-static TX: OnceLock<Mutex<Sender<Ev>>> = OnceLock::new();
 
 pub fn configure(vk: u32, delay_ms: u32, enabled: bool) {
     TRIGGER_VK.store(vk, Ordering::SeqCst);
@@ -26,96 +22,82 @@ pub fn configure(vk: u32, delay_ms: u32, enabled: bool) {
 }
 
 pub fn spawn(app: AppHandle) {
-    let (tx, rx) = mpsc::channel::<Ev>();
-    if TX.set(Mutex::new(tx)).is_err() {
-        return;
-    }
-    thread::spawn(|| unsafe { keyboard_loop() });
-    thread::spawn(move || worker(app, rx));
+    thread::spawn(move || worker(app));
 }
 
-fn worker(app: AppHandle, rx: mpsc::Receiver<Ev>) {
+// Map a configured trigger to the virtual keys we actually poll.
+// We poll both sides of a key family so that "hold Ctrl" works whether the
+// user presses the left or the right key, which is what most people expect.
+fn polled_keys(trigger: u32) -> &'static [i32] {
+    match trigger {
+        0xA2 | 0xA3 => &[0xA2, 0xA3], // VK_LCONTROL, VK_RCONTROL
+        0xA4 | 0xA5 => &[0xA4, 0xA5], // VK_LMENU, VK_RMENU
+        _ => {
+            // Single key (fallback). Stored in a one-element slice via a
+            // static so the lifetime is 'static.
+            // We handle the common single keys below; unknown keys poll
+            // themselves.
+            &[]
+        }
+    }
+}
+
+fn is_down(vk: i32) -> bool {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        (GetAsyncKeyState(vk) as u16 & 0x8000) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = vk;
+        false
+    }
+}
+
+fn trigger_down(trigger: u32) -> bool {
+    let keys = polled_keys(trigger);
+    if keys.is_empty() {
+        is_down(trigger as i32)
+    } else {
+        keys.iter().any(|&k| is_down(k))
+    }
+}
+
+fn worker(app: AppHandle) {
+    let mut was_down = false;
+    let mut down_since: Option<Instant> = None;
+    let mut opened = false;
+
     loop {
-        match rx.recv() {
-            Ok(Ev::Down) => {
-                if !ENABLED.load(Ordering::SeqCst) {
-                    continue;
-                }
-                // Wait for the hold delay. A key-up cancels the open.
-                let delay = HOLD_DELAY.load(Ordering::SeqCst) as u64;
-                let deadline = Instant::now() + Duration::from_millis(delay);
-                let mut cancelled = false;
-                loop {
-                    let now = Instant::now();
-                    if now >= deadline {
-                        break;
-                    }
-                    match rx.recv_timeout(deadline - now) {
-                        Ok(Ev::Up) => {
-                            cancelled = true;
-                            break;
-                        }
-                        Ok(Ev::Down) => continue,
-                        Err(mpsc::RecvTimeoutError::Timeout) => break,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        let enabled = ENABLED.load(Ordering::SeqCst);
+        let trigger = TRIGGER_VK.load(Ordering::SeqCst);
+        let delay = HOLD_DELAY.load(Ordering::SeqCst) as u64;
+
+        let down = enabled && trigger_down(trigger);
+
+        if down {
+            if !was_down {
+                was_down = true;
+                down_since = Some(Instant::now());
+            }
+            if !opened {
+                if let Some(start) = down_since {
+                    if start.elapsed() >= Duration::from_millis(delay) {
+                        opened = true;
+                        crate::open_pad(&app);
                     }
                 }
-                if cancelled || !ENABLED.load(Ordering::SeqCst) {
-                    continue;
-                }
-                crate::open_pad(&app);
-                // Keep the pad on screen until the key is released.
-                loop {
-                    match rx.recv() {
-                        Ok(Ev::Up) => break,
-                        Ok(Ev::Down) => continue,
-                        Err(_) => return,
-                    }
-                }
+            }
+        } else if was_down {
+            was_down = false;
+            down_since = None;
+            if opened {
+                opened = false;
                 crate::close_pad(&app);
             }
-            Ok(Ev::Up) => {}
-            Err(_) => return,
         }
+
+        thread::sleep(Duration::from_millis(12));
     }
 }
-
-#[cfg(windows)]
-unsafe fn keyboard_loop() {
-    use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
-        KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
-    };
-
-    unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        if code >= 0 && lparam != 0 {
-            let kb = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
-            if kb.vkCode == TRIGGER_VK.load(Ordering::SeqCst) {
-                let down = wparam as u32 == WM_KEYDOWN || wparam as u32 == WM_SYSKEYDOWN;
-                let up = wparam as u32 == WM_KEYUP || wparam as u32 == WM_SYSKEYUP;
-                if down || up {
-                    if let Some(lock) = TX.get() {
-                        if let Ok(tx) = lock.lock() {
-                            let _ = tx.send(if down { Ev::Down } else { Ev::Up });
-                        }
-                    }
-                }
-            }
-        }
-        unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
-    }
-
-    let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), std::ptr::null_mut(), 0);
-    if hook.is_null() {
-        return;
-    }
-    let mut msg: MSG = std::mem::zeroed();
-    while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
-    }
-}
-
-#[cfg(not(windows))]
-unsafe fn keyboard_loop() {}
