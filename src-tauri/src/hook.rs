@@ -5,6 +5,9 @@
 // WH_KEYBOARD_LL hook depends on a message pump in the installing thread,
 // which is easy to break. GetAsyncKeyState reflects the global key state
 // regardless of which window has focus.
+//
+// Only the configured trigger key opens the pad. If the trigger is set to
+// Right Ctrl, only Right Ctrl opens it (not Left Ctrl).
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -25,43 +28,15 @@ pub fn spawn(app: AppHandle) {
     thread::spawn(move || worker(app));
 }
 
-// Map a configured trigger to the virtual keys we actually poll.
-// We poll both sides of a key family so that "hold Ctrl" works whether the
-// user presses the left or the right key, which is what most people expect.
-fn polled_keys(trigger: u32) -> &'static [i32] {
-    match trigger {
-        0xA2 | 0xA3 => &[0xA2, 0xA3], // VK_LCONTROL, VK_RCONTROL
-        0xA4 | 0xA5 => &[0xA4, 0xA5], // VK_LMENU, VK_RMENU
-        _ => {
-            // Single key (fallback). Stored in a one-element slice via a
-            // static so the lifetime is 'static.
-            // We handle the common single keys below; unknown keys poll
-            // themselves.
-            &[]
-        }
-    }
-}
-
+#[cfg(windows)]
 fn is_down(vk: i32) -> bool {
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-        (GetAsyncKeyState(vk) as u16 & 0x8000) != 0
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = vk;
-        false
-    }
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 }
 }
 
-fn trigger_down(trigger: u32) -> bool {
-    let keys = polled_keys(trigger);
-    if keys.is_empty() {
-        is_down(trigger as i32)
-    } else {
-        keys.iter().any(|&k| is_down(k))
-    }
+#[cfg(not(windows))]
+fn is_down(_vk: i32) -> bool {
+    false
 }
 
 fn worker(app: AppHandle) {
@@ -74,7 +49,7 @@ fn worker(app: AppHandle) {
         let trigger = TRIGGER_VK.load(Ordering::SeqCst);
         let delay = HOLD_DELAY.load(Ordering::SeqCst) as u64;
 
-        let down = enabled && trigger_down(trigger);
+        let down = enabled && is_down(trigger as i32);
 
         if down {
             if !was_down {
