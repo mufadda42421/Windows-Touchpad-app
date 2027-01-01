@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WinPad Control Pad</title>
+  </head>
+  <body class="pad-page">
+    <div class="pad">
+      <div class="pad-head">
+        <div class="pad-title">
+          <span class="pad-dot"></span>
+          <span>Control Pad</span>
+        </div>
+        <div id="pad-hint" class="pad-hint">Release <kbd>Right Ctrl</kbd> to close</div>
+      </div>
+
+      <div class="pad-main">
+        <div class="edge-slider" id="brightness-slider">
+          <span class="edge-label" id="ic-brightness"></span>
+          <div class="track" id="brightness-track">
+            <div class="fill" id="brightness-fill"></div>
+            <div class="thumb" id="brightness-thumb"></div>
+          </div>
+          <span class="edge-value" id="brightness-value">--</span>
+          <span class="edge-name">Brightness</span>
+        </div>
+
+        <div class="pad-center">
+          <div class="media-row">
+            <button class="media-btn" data-action="media-prev" title="Previous"></button>
+            <button class="media-btn play" data-action="media-play" title="Play or pause"></button>
+            <button class="media-btn" data-action="media-next" title="Next"></button>
+          </div>
+          <div id="tiles" class="tiles pad-tiles"></div>
+          <div class="pad-tip">Drag the side strips or scroll on them. Click a tile to run it.</div>
+        </div>
+
+        <div class="edge-slider" id="volume-slider">
+          <span class="edge-label" id="ic-volume"></span>
+          <div class="track" id="volume-track">
+            <div class="fill" id="volume-fill"></div>
+            <div class="thumb" id="volume-thumb"></div>
+          </div>
+          <span class="edge-value" id="volume-value">50</span>
+          <span class="edge-name">Volume</span>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/pad.ts"></script>
+  </body>
+</html>

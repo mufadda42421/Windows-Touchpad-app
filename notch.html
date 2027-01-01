@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WinPad Notch</title>
+  </head>
+  <body class="notch-page">
+    <div id="notch" class="notch">
+      <div class="notch-bar">
+        <span id="bar-time" class="bar-time">--:--</span>
+        <span class="cam" aria-hidden="true"></span>
+        <span id="bar-battery" class="bar-battery"></span>
+      </div>
+
+      <div class="notch-body">
+        <div class="notch-head">
+          <div>
+            <div id="clock" class="clock">--:--</div>
+            <div id="date" class="date"></div>
+          </div>
+          <div class="chips">
+            <span id="chip-battery" class="chip">Battery --</span>
+            <span id="chip-memory" class="chip">RAM --</span>
+          </div>
+        </div>
+
+        <div class="notch-section">
+          <div class="row-head">
+            <span class="row-label"><span id="ic-volume"></span> Volume</span>
+            <span id="val-volume" class="row-val">50%</span>
+          </div>
+          <div class="volume-row">
+            <button id="vol-down" class="mini-btn" title="Volume down"></button>
+            <input id="volume" class="range" type="range" min="0" max="100" step="1" value="50" />
+            <button id="vol-up" class="mini-btn" title="Volume up"></button>
+          </div>
+        </div>
+
+        <div class="notch-section">
+          <div class="row-head">
+            <span class="row-label"><span id="ic-brightness"></span> Brightness</span>
+            <span id="val-brightness" class="row-val">--</span>
+          </div>
+          <div class="volume-row">
+            <button id="br-down" class="mini-btn" title="Brightness down"></button>
+            <input id="brightness" class="range" type="range" min="0" max="100" step="1" value="50" />
+            <button id="br-up" class="mini-btn" title="Brightness up"></button>
+          </div>
+        </div>
+
+        <div class="notch-section media-row">
+          <button class="media-btn" data-action="media-prev" title="Previous"></button>
+          <button class="media-btn play" data-action="media-play" title="Play or pause"></button>
+          <button class="media-btn" data-action="media-next" title="Next"></button>
+          <button class="media-btn" data-action="mute" title="Mute"></button>
+        </div>
+
+        <div id="tiles" class="tiles"></div>
+
+        <div class="notch-section bottom-row">
+          <div class="timer">
+            <span id="ic-timer"></span>
+            <span id="timer-display" class="timer-display">25:00</span>
+            <button id="timer-toggle" class="pill-btn">Start</button>
+            <button id="timer-reset" class="pill-btn ghost">Reset</button>
+          </div>
+          <form id="search-form" class="search">
+            <span id="ic-search"></span>
+            <input id="search-input" type="text" placeholder="Search or type a URL" autocomplete="off" spellcheck="false" />
+          </form>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/notch.ts"></script>
+  </body>
+</html>
